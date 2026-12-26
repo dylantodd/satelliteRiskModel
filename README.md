@@ -1,94 +1,94 @@
 # Satellite Risk Model
 
-A visual framework for exploring business risk through market position, strategic visibility and the ability to act.
-
 **Can a business wait for better information and still respond in time?**
 
-A contractor expects an answer from its supplier in three weeks. A disruption is two months away at the earliest. Is there time to wait? That depends on how long it takes to qualify a replacement supplier.
+A port closure could affect 36% of Vela’s sales and just 10% of Kestrel’s. Yet Vela can wait for confirmation. Kestrel needs to start qualifying another route 11 days before the answer arrives.
 
-**Project status** · Concept and worked example. This repository has no runnable application or tagged release yet.
+This JavaScript model compares exposure and response times from the command line. The visual interface is still a proposal.
+
+## Run the comparison
+
+Run from the repository root with Node.js 24. No packages to install.
+
+```sh
+node --test
+node examples/compare.mjs
+```
+
+The [example](examples/compare.mjs) ranks [five fictional shoe companies](examples/athleticShoes.mjs) by sales exposed to a port closure, a new midsole foam standard and a retailer’s exit from footwear. Each event gets its own table. All figures use planned sales in USD millions for the same 12 months.
+
+## One port, five companies
+
+The port authority expects a decision on day 21 and a possible closure on day 60. Inventory determines each firm’s first shortage. Day 0 is today. Durations use elapsed calendar days.
+
+| Company | Sales tied to port | Share of total company sales | First possible shortage | Latest start | Slack if waiting |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Kestrel | $42M | 10.0% | Day 60 | Day 10 | −11 days |
+| Rook | $32M | 12.8% | Day 69 | Day 13 | −8 days |
+| Arden | $25M | 15.6% | Day 74 | Day 28 | +7 days |
+| Vela | $18M | 36.0% | Day 80 | Day 30 | +9 days |
+| Solis | $12M | 12.0% | Day 64 | Day 28 | +7 days |
+
+Kestrel and Vela both need 50 days to qualify another route. Starting on day 21 means finishing on day 71. Vela’s stock buys it 20 extra days.
+
+### Try a change in inventory
+
+In this example, each extra day of inventory delays the first shortage by one day. Run this from the repository root to try 11 days of stock at Vela instead of 20.
+
+```sh
+node examples/compare.mjs --vela-stock=11
+```
+
+The shortage moves to day 71. The response finishes on the same day, so waiting leaves no margin. The share of sales tied to the port stays at 36%.
+
+### What exposure means
+
+The [exposure calculation](src/assessExposure.mjs) divides sales tied to the event by **total company sales**. Of Vela’s $50M in planned sales, 90% comes from athletic shoes and 36% depends on the port.
+
+Exposed sales measure dependence. Rerouting could prevent a loss. **Exposures can overlap.** A single pair of shoes could travel through the port, contain the affected foam and sell through the departing retailer. Adding the three exposures could count that sale three times.
 
 ## A business moving through a market
 
-Think of a business as a ship navigating a changing environment. Its position, its knowledge of the waters ahead and its ability to change course all matter. The market can change even when the business takes no action.
+Think of a business as a ship. Even if it holds its course, the waters around it can change.
 
-| Perspective | Question | What a business could track |
+| Perspective | Question | Evidence to examine |
 | --- | --- | --- |
-| **Position** · Reputational | Where do we stand today? | Customer trust, renewal rate, share of a target market and commercial performance |
-| **Visibility** · Strategic | What do we know about the market, where could we be wrong and when will we learn more? | Evidence, competing explanations, unresolved questions and dates when new information may arrive |
-| **Movement** · Operational | What can we change, how quickly and under what constraints? | Available capacity, lead times, dependencies, costs and reversible steps |
+| **Position** · Reputational | Where do we stand today? | Customer trust, renewal rates, market share and commercial results |
+| **Visibility** · Strategic | How well do we understand the market, and when will we learn more? | Competing explanations, gaps in evidence and expected decisions |
+| **Movement** · Operational | What can we change, how quickly and at what cost? | Available capacity, lead times, dependencies and reversible steps |
 
-Position includes both reputation and commercial results. Keep the measures separate. A company can win more business while losing customer trust.
+Track reputation and results separately. A company can win more business while losing customer trust.
 
-Visibility describes the company's understanding of its environment. A supplier can announce a policy today that changes deliveries next month. The business learns something today and feels the impact later.
+## How the timing works
 
-Movement describes the actions available to the company. Two firms with the same information may have different options because one already has a second supplier.
+The [response window](src/responseWindow.mjs) evaluates one proposed action at a time.
 
-## Worked example · Can we wait for confirmation?
+- **Latest start day** = first possible direct impact day − remaining days of work
+- **Slack if waiting** = latest start day − expected confirmation day
 
-A fictional HVAC contractor buys equipment from a distributor that may start reserving stock for its own installation crews. The contractor has promised installation dates to customers.
+Zero slack means finishing on the impact day with no margin. A negative latest start means even starting today would be too late. The calculation assumes work can start immediately at confirmation and the duration includes every required step. The example assumes a known event start day. Use `null` for an unknown impact day, confirmation day or response time. Results that depend on them stay unknown.
 
-The decision is whether to begin qualifying a second supplier before the distributor confirms its policy. All figures below are illustrative. Day 0 is today, and durations use elapsed calendar days.
+### What could close an 11-day gap?
 
-| Perspective | Working assumption |
-| --- | --- |
-| Position | The contractor has a 95% on-time record. Six of its next ten booked installations depend on this distributor. |
-| Visibility | The distributor expects to confirm its policy on day 21. The policy could affect deliveries on day 60. |
-| Movement | Qualifying a second supplier takes 50 days from start to finish. |
+Six of an HVAC contractor’s next ten installations depend on a distributor that may reserve stock for its own crews. Confirmation is due on day 21. The first affected job is on day 60. Qualifying another supplier takes 50 days.
 
-The contractor can start as late as **day 10** and still finish by day 60, assuming no delays. Waiting for confirmation means finishing on **day 71**, eleven days after the possible disruption.
+The contractor could obtain a firm answer by day 10, reduce the work remaining at confirmation to 39 days or secure enough inventory to move the first shortage to day 71. Each option leaves zero margin.
 
-| Response | Projected finish | Time left before day 60 |
-| --- | ---: | ---: |
-| Start the full process today | Day 50 | 10 days |
-| Wait for confirmation, then start | Day 71 | 11 days late |
-| Complete 12 days of preparatory work before confirmation, then finish the remaining 38 days | Day 59 | 1 day |
-
-The third option works only if those 12 days of work can be completed in advance and count toward the 50-day process. The contractor should first identify which steps qualify and what they cost if the policy never changes.
-
-**Waiting becomes feasible at 39 days.** A 39-day qualification process starting on day 21 finishes on day 60, with no allowance for delays.
-
-### What the calculation tells us
-
-- **Latest start day** = earliest plausible impact day − remaining response time
-- **Schedule slack if we wait** = latest start day − expected confirmation day
-
-Negative slack means the specified response would finish late if work begins at confirmation. Other responses may still be available. The timing calculation alone cannot establish the likelihood of disruption, the loss at stake or whether early action is worth its cost.
-
-Keep unknown dates visible. When the timing is uncertain, compare a range of dates and identify where the decision changes.
-
-### Three ways to close the same gap
-
-The contractor could obtain a firm answer by day 10, cut the remaining work at confirmation to 39 days, or secure enough inventory to push the first possible shortage to day 71. Each option closes the same 11-day gap on paper.
-
-Which option can the contractor secure at the lowest cost while keeping its promises to customers?
+If 12 days of preparation count toward qualification, doing them before confirmation leaves 38 days of work and a day 59 finish. What would that preparation cost if the distributor keeps its current policy? Timing alone cannot establish the likelihood of disruption or whether early action is worth the cost.
 
 ## Proposed visual model
 
-Keep the business at the center of a view of its immediate surroundings. Each satellite represents one potential event. Selecting it would reveal what is at stake, the evidence behind the assessment and the available responses.
+The star represents the athletic shoe market. Planet area shows each firm’s shoe sales. Three orbital bands group firms by the share of sales from shoes. Closer planets are more specialized.
 
-| Visual element | Proposed meaning |
-| --- | --- |
-| Distance from the business | Time until potential impact. Nearer events could affect the business sooner. |
-| Satellite size | Potential impact on a stated business measure, using a common scale within the view. |
-| Color and text labels | The perspectives relevant to the event. A single event can involve several. |
-| Response timeline | When evidence is expected, when each response must start and when it could finish. |
+Each moon represents one company’s exposure to an event. Its area shows exposed dollars in the market view and the fraction of total company sales in the focused view. In the focused view, distance from the planet shows time to first possible direct impact. Angular motion is decorative.
 
-A separate view could trace the business's own movement over time using measures the company selects. For example, a contractor might compare growth in booked work with the share of jobs it can deliver on schedule.
+## What to investigate next
 
-## First proposed test
+- **Concentration.** Can we identify which sales depend on multiple events and count those sales once?
+- **Propagation.** When would a supply delay lead to lost referrals or a cash shortfall?
+- **Opportunity.** Could a firm with spare capacity win business during a competitor’s shortage?
 
-Give a reader the contractor's case and let them change the qualification time. Can they identify the last day to act, explain when waiting becomes feasible and name the assumption that changes the answer?
-
-Compare the visual with the table above. If readers reach the same answer faster or catch an assumption they missed, the visual has earned its place.
-
-## Further questions
-
-- **Concentration.** Which commitments depend on the same supplier, customer or sales channel? Count each commitment once even when several categories apply.
-- **Propagation.** Under what conditions could a supply delay cause cancellations, lost referrals or a cash shortfall? Which action could interrupt that sequence?
-- **Opportunity.** If competitors face the same shortage, could a contractor with spare capacity win new work before the market adjusts?
-
-One hypothesis to test across comparable cases is whether earlier confirmation reduces spending on precautions that turn out to be unnecessary. That would require records of actual decisions, costs and outcomes.
+The first design test is whether someone can identify the company that needs to act first and explain why. Compare time and accuracy against the table above.
 
 ## Author
 
