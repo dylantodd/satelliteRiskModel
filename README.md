@@ -1,95 +1,98 @@
 # Satellite Risk Model
 
-**Can a business wait for better information and still respond in time?**
+An interactive study of where a business stands in its market, what it depends on and how long it has to respond.
 
-A port closure could affect 36% of Vela’s sales and just 10% of Kestrel’s. Yet Vela can wait for confirmation. Kestrel needs to start qualifying another route 11 days before the answer arrives.
+**Which company relies most on wholesale footwear sales?** The FY2025 figures for adidas, PUMA and Geox let us answer that question in euros. A ranking by share of company sales would require more evidence.
 
-This JavaScript model compares exposure and response times from the command line. The visual interface is still a proposal.
+## Run locally
 
-## Run the comparison
-
-Run from the repository root with Node.js 24. No packages to install.
+Use Node.js 24 from the repository root. No dependencies to install.
 
 ```sh
 node --test
-node examples/compare.mjs
+node scripts/serve.mjs
 ```
 
-The [example](examples/compare.mjs) ranks [five fictional shoe companies](examples/athleticShoes.mjs) by sales exposed to a port closure, a new midsole foam standard and a retailer’s exit from footwear. Each event gets its own table. All figures use planned sales in USD millions for the same 12 months.
+Open [the local diagram](http://127.0.0.1:4173/). Stop the server with Ctrl+C. The diagram imports the same JavaScript modules as the command-line example. Scenario changes stay in memory until reset or reload.
 
-## One port, five companies
+### Try one decision
 
-The port authority expects a decision on day 21 and a possible closure on day 60. Inventory determines each firm’s first shortage. Day 0 is today. Durations use elapsed calendar days.
+1. Compare the wholesale ranges in euros, then select **%**. Which rankings are defensible?
+2. Select **PUMA** at day 0. Under the illustrative assumptions, confirmation arrives on day 20. Work takes 35 days and impact starts on day 50. Waiting leaves a five-day gap.
+3. Raise **Delay to first impact** from 0 to 5 days. Then press **Restore** and reduce **Response duration** from 35 to 30. Both close the gap. Only the first moves the impact date.
+4. Drag the timeline past day 20. It assumes work has yet to start. Watch the remaining margin change.
+5. Select **Direct** in the diagram. The second scenario comes from an external payment network. Inspect the source tables and calculation under **Show math**.
 
-| Company | Sales tied to port | Share of total company sales | First possible shortage | Latest start | Slack if waiting |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Kestrel | $42M | 10.0% | Day 60 | Day 10 | −11 days |
-| Rook | $32M | 12.8% | Day 69 | Day 13 | −8 days |
-| Arden | $25M | 15.6% | Day 74 | Day 28 | +7 days |
-| Vela | $18M | 36.0% | Day 80 | Day 30 | +9 days |
-| Solis | $12M | 12.0% | Day 64 | Day 28 | +7 days |
-
-Kestrel and Vela both need 50 days to qualify another route. Starting on day 21 means finishing on day 71. Vela’s stock buys it 20 extra days.
-
-### Try a change in inventory
-
-In this example, each extra day of inventory delays the first shortage by one day. Run this from the repository root to try 11 days of stock at Vela instead of 20.
+To reproduce those assumptions in a separate terminal, run these examples. Each invocation starts fresh.
 
 ```sh
+node examples/market.mjs
+node examples/market.mjs --firm=puma --buffer=5
+node examples/market.mjs --firm=puma --lead=30 --day=21
+node examples/market.mjs --firm=geox --channel=direct
+```
+
+## Reading the diagram
+
+| Mark | Meaning |
+| --- | --- |
+| Center | The footwear market, including casual and sports footwear |
+| Company circle | Area scales with annual footwear sales in market view. The rim traces footwear's share of group sales. |
+| Orbit | The inner band marks at least 80% of sales from footwear. Specialization is descriptive. |
+| Satellite | A specific company's dependence on a distribution channel. The selected channel is amber. |
+| Satellite core and outline | Minimum and maximum possible footwear sales through that channel. Areas use euros in the market and shares of total group sales in company view. |
+| Diamond | One hypothetical event with a shared clock. Position along the curve denotes elapsed time. |
+| Company dial | Days to or since the first assumed local impact |
+
+The market table can compare euros or percentages independently of the map. The nearby placement of a marker, the bearings of companies and the spacing between satellites have no predictive meaning.
+
+## What the numbers support
+
+All three companies report for the year ended December 31, 2025. The table shows EUR millions. The data file stores integer EUR thousands. The prior-year comparatives support nominal year-over-year changes in footwear sales.
+
+| Company and source | Group | Footwear | Wholesale | Direct | FY2024 footwear |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [adidas](https://www.report.adidas-group.com/2025/en/group-management-report-financial-review/business-performance/income-statement.html) | 24,811 | 14,232 | 14,833 | 9,931 | 13,977 |
+| [PUMA](https://annual-report.puma.com/2025/en/consolidated-financial-statements/notes-to-the-consolidated-income-statement/index.html) | 7,296.2 | 4,113.8 | 4,935.0 | 2,361.1 | 4,733.6 |
+| [Geox](https://www.geox.biz/static/upload/fy2/fy2025-results1.pdf#page=3) | 608.653 | 550.139 | 194.280 | 414.373 | 597.893 |
+
+Channel definitions vary. Geox includes some franchised stores in wholesale. Its direct total combines retail and web. The small differences between group and channel totals at adidas and PUMA remain unallocated. The sample does not measure market share.
+
+### Bounding the intersection
+
+A company can report footwear sales and wholesale sales without publishing wholesale footwear sales in the same table. For two subsets of the same sales base, the [calculation](src/channelExposure.mjs) uses the following limits.
+
+- Minimum = max(0, footwear + channel − group)
+- Maximum = min(footwear, channel)
+
+For adidas, the wholesale footwear range is €4,254m to €14,232m. Even the lower limit exceeds PUMA's €4,113.8m ceiling. Their ranges overlap when expressed as shares of group sales. A client could resolve its own uncertainty with sales by product and channel.
+
+These limits describe historical sales consistent with the reported totals. They are neither confidence intervals nor losses. The lower limit on actual loss can be zero even when the lower limit on sales is positive. The channel totals do not establish which customers or transactions use a particular network. Treat the two scenarios separately and avoid adding overlapping exposures.
+
+## One event, several local consequences
+
+The [scenario catalog](examples/scenarios.mjs) separates the origin of a disturbance from its reach. The order pause starts in footwear. A payment outage could reach several industries. Both are hypothetical. The [footwear module](markets/footwear.mjs) maps the transmission mechanism to a local sales channel. Changing a title does not change the rule.
+
+| Layer | Responsibility |
+| --- | --- |
+| Market data | Define the market, reporting date, unit, sources, company measures and local dependencies. |
+| Shared event | Record a stable identity, origin, candidate markets or industries, mechanism and common timing assumptions. |
+| Local response | Match a dependency, then apply the firm's assumed delay to first impact and response duration. |
+| Display | Render the resulting evidence, bounds and deadlines. |
+
+[Scenario timing](src/scenario.mjs) reuses the [original response window](src/responseWindow.mjs). First impact is onset plus local delay. Under a wait-for-confirmation policy, unstarted work begins on the later of the cursor day or confirmation. Margin is first impact minus that start and the remaining work. Zero leaves no allowance for slippage. Probability starts unknown. An optional input records a subjective chance by day 90. Timing remains conditional on occurrence.
+
+For another industry, begin with its reporting basis. A future banking module could use [quarterly Call Report data](https://cdr.ffiec.gov/public/pws/downloadbulkdata.aspx) and balance-sheet measures. It would need its own definitions for relevant exposures. The shared event clock can be reused. This version implements only the footwear study.
+
+## Original worked example
+
+The [fictional athletic-shoe example](examples/athleticShoes.mjs) remains available for exact, known exposures. It uses illustrative USD millions and a separate scenario calendar.
+
+```sh
+node examples/compare.mjs
 node examples/compare.mjs --vela-stock=11
 ```
 
-The shortage moves to day 71. The response finishes on the same day, so waiting leaves no margin. The share of sales tied to the port stays at 36%.
-
-### What exposure means
-
-The [exposure calculation](src/assessExposure.mjs) divides sales tied to the event by **total company sales**. Of Vela’s $50M in planned sales, 90% comes from athletic shoes and 36% depends on the port.
-
-Exposed sales measure dependence. Rerouting could prevent a loss. **Exposures can overlap.** A single pair of shoes could travel through the port, contain the affected foam and sell through the departing retailer. Adding the three exposures could count that sale three times.
-
-## A business moving through a market
-
-Think of a business as a ship. Even if it holds its course, the waters around it can change.
-
-| Perspective | Question | Evidence to examine |
-| --- | --- | --- |
-| **Position** · Reputational | Where do we stand today? | Customer trust, renewal rates, market share and commercial results |
-| **Visibility** · Strategic | How well do we understand the market, and when will we learn more? | Competing explanations, gaps in evidence and expected decisions |
-| **Movement** · Operational | What can we change, how quickly and at what cost? | Available capacity, lead times, dependencies and reversible steps |
-
-Track reputation and results separately. A company can win more business while losing customer trust.
-
-## How the timing works
-
-The [response window](src/responseWindow.mjs) evaluates one proposed action at a time.
-
-- **Latest start day** = first possible direct impact day − remaining days of work
-- **Slack if waiting** = latest start day − expected confirmation day
-
-Zero slack means finishing on the impact day with no margin. A negative latest start means even starting today would be too late. The calculation assumes work can start immediately at confirmation and the duration includes every required step. The example assumes a known event start day. Use `null` for an unknown impact day, confirmation day or response time. Results that depend on them stay unknown.
-
-### What could close an 11-day gap?
-
-Six of an HVAC contractor’s next ten installations depend on a distributor that may reserve stock for its own crews. Confirmation is due on day 21. The first affected job is on day 60. Qualifying another supplier takes 50 days.
-
-The contractor could obtain a firm answer by day 10, reduce the work remaining at confirmation to 39 days or secure enough inventory to move the first shortage to day 71. Each option leaves zero margin.
-
-If 12 days of preparation count toward qualification, doing them before confirmation leaves 38 days of work and a day 59 finish. What would that preparation cost if the distributor keeps its current policy? Timing alone cannot establish the likelihood of disruption or whether early action is worth the cost.
-
-## Proposed visual model
-
-The star represents the athletic shoe market. Planet area shows each firm’s shoe sales. Three orbital bands group firms by the share of sales from shoes. Closer planets are more specialized.
-
-Each moon represents one company’s exposure to an event. Its area shows exposed dollars in the market view and the fraction of total company sales in the focused view. In the focused view, distance from the planet shows time to first possible direct impact. Angular motion is decorative.
-
-## What to investigate next
-
-- **Concentration.** Can we identify which sales depend on multiple events and count those sales once?
-- **Propagation.** When would a supply delay lead to lost referrals or a cash shortfall?
-- **Opportunity.** Could a firm with spare capacity win business during a competitor’s shortage?
-
-The first design test is whether someone can identify the company that needs to act first and explain why. Compare time and accuracy against the table above.
-
-## Author
+The original case and decision framework are preserved in [the response window notes](docs/response-window.md).
 
 [Dylan Todd](https://dylantodd.us/) · Business Strategy & Operations
