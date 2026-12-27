@@ -1,34 +1,18 @@
-import { projectResponse } from '../src/scenario.mjs';
-import { baseline, calendar } from '../examples/scenarios.mjs';
 import { parseArgs } from 'node:util';
-import { firms, events } from '../markets/footwear.mjs';
-import { exposureFor } from '../src/channelExposure.mjs';
+import { channels, snapshot } from '../markets/footwear.mjs';
 
-const { values } = parseArgs({ options: {
-  channel: { type: 'string', default: 'wholesale' },
-  firm: { type: 'string', default: 'puma' },
-  day: { type: 'string', default: '0' },
-  buffer: { type: 'string', default: String(baseline.bufferDays) },
-  lead: { type: 'string', default: String(baseline.leadDays) },
-} });
-const event = events.find(e => e.channel === values.channel);
-const firm = firms.find(f => f.id === values.firm);
-if (!firm || !event) throw new RangeError('Use adidas, puma or geox and wholesale or direct');
-function days(key) {
-  if (!/^\d+$/.test(values[key])) throw new RangeError('Use whole nonnegative days');
-  return Number(values[key]);
-}
+const { values: { year } } = parseArgs({ options: { year: { type: 'string', default: '2025' } } });
+const rows = snapshot(year);
+const percent = share => (100 * share).toFixed(1) + '%';
+const millions = dollars => '$' + (dollars / 1e6).toLocaleString('en-US', { maximumFractionDigits: 2 });
 
-console.log('FY2025 footwear · EUR millions · conditional sales scope, not predicted loss');
-console.log('Hypothetical event:', event.title);
-console.table(firms.map(company => {
-  const x = exposureFor(company, event);
-  return x ? {
-    name: company.name, low: x.low / 1000, high: x.high / 1000,
-    lowShare: (100 * x.lowShare).toFixed(1) + '%', highShare: (100 * x.highShare).toFixed(1) + '%',
-  } : { name: company.name, scope: 'Unknown' };
-}));
-const response = { bufferDays: days('buffer'), leadDays: days('lead') };
-const timing = projectResponse(calendar, response, days('day'));
-console.log(firm.name, '· assumed response if work has not begun · day', days('day'));
-console.log({ ...calendar, ...response, ...timing });
+console.log('FY' + year + ' footwear · USD millions at annual average exchange rates');
+console.table(rows.map(firm => ({
+  company: firm.name, group: millions(firm.companySales), footwear: millions(firm.nicheSales),
+  footwearMix: percent(firm.share),
+})));
+console.log('Footwear sales through each channel · feasible range and share of group sales');
+console.table(rows.flatMap(firm => firm.dependencies.map(d => ({
+  company: firm.name, channel: channels[d.channel], low: millions(d.low), high: millions(d.high),
+  lowShare: percent(d.lowShare), highShare: percent(d.highShare),
+}))));

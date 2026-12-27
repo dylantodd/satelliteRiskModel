@@ -1,9 +1,9 @@
 import { projectResponse, reachesMarket } from '../src/scenario.mjs';
-import { baseline, calendar } from '../examples/scenarios.mjs';
+import { baseline, calendar, events } from '../examples/scenarios.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exposureFor, salesOverlap } from '../src/channelExposure.mjs';
-import { events, firms, market } from '../markets/footwear.mjs';
+import { firms, market } from '../markets/footwear.mjs';
 
 const [wholesale, direct] = events;
 const [adidas] = firms;

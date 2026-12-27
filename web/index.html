@@ -2,61 +2,68 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Footwear | Satellite Risk Model</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Footwear · Satellite Risk Model</title>
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<header>
-  <div class="brand">
-    <svg width="35" height="35" viewBox="-20 -20 40 40" aria-hidden="true" fill="none" stroke="currentColor">
-      <circle r="13"/><circle r="4" fill="currentColor"/>
-      <ellipse rx="20" ry="7" transform="rotate(-38)"/><circle cx="-13.5" cy="10" r="2.6" fill="currentColor"/>
-    </svg>Satellite Risk Model
-  </div>
-  <nav>
-    <button id="reset"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 9a7 7 0 1 1 1 5M3 3v6h6"/></svg>Reset</button>
-    <button id="sources"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2h9l3 3v13H4zM7 7h5M7 10h6M7 13h4"/></svg>Sources &amp; method</button>
-  </nav>
-</header>
-<main>
-  <section id="chart" aria-label="Footwear system">
-    <div class="chartHead">
-      <div>
-        <div class="eyebrow" id="viewMode"><i></i>Market view</div>
-        <button class="back" id="back" hidden>← Footwear market</button>
-        <h1 id="title">Footwear</h1>
-        <p id="subtitle"></p>
-      </div>
-      <button id="key">Map key <span>?</span></button>
+<main id="atlas">
+  <canvas id="space" aria-label="Three-dimensional market map. Drag to orbit or use arrow keys."></canvas>
+  <div id="objects" role="group" aria-label="Companies, dependencies and events"></div>
+  <header>
+    <div class="brand">
+      <svg viewBox="-20 -20 40 40" class="mark" aria-hidden="true"><circle r="12.5"/><circle r="3" fill="currentColor"/>
+        <ellipse rx="20" ry="7" transform="rotate(-37)"/><circle cx="-13.5" cy="10" r="2.5" fill="currentColor"/></svg>
+      <span>Satellite Risk Model</span>
     </div>
-    <div id="map"></div>
-    <div id="legend"></div>
-    <section class="transport" aria-label="Conditional scenario timeline">
-      <div class="clock"><button id="play" aria-label="Play timeline"></button>
-        <div><span class="eyebrow">Scenario day</span><strong id="today"></strong></div>
-      </div>
-      <div class="track">
-        <div class="milestones" id="marks"></div>
-        <input id="day" type="range" min="0" max="90" value="0" aria-label="Scenario day">
-        <div class="limits"><span>0</span><span id="phase"></span><span>90</span></div>
-      </div>
-    </section>
+    <nav>
+      <button id="summary" aria-label="Summary"><svg viewBox="0 0 20 20"><path d="M3 17V9m5 8V3m5 14V7m5 10V1"/></svg><span>Summary</span></button>
+      <button id="events" aria-label="Events"><svg viewBox="0 0 20 20"><path d="m1 10 5 0 3-7 3 14 3-7h4"/></svg><span>Events</span><b id="count">2</b></button>
+      <button id="key" aria-label="Map key"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><path d="M10 14v-4m0-4v.7"/></svg><span>Map key</span></button>
+    </nav>
+  </header>
+  <section id="context">
+    <div class="eyebrow" id="crumb">Consumer goods / Market</div>
+    <button id="back" hidden>← Footwear market</button>
+    <h1 id="title">Footwear</h1>
+    <div class="row choices">
+      <select id="year" aria-label="Fiscal year snapshot"><option value="2025">FY 2025</option><option value="2024">FY 2024</option></select>
+      <div class="seg" role="group" aria-label="Map label units"><button id="usd" aria-pressed="true">USD</button><button id="relative" aria-pressed="false" aria-label="Share of group sales">%</button></div>
+    </div>
+    <p id="basis"></p>
   </section>
-  <aside>
-    <div class="sectionTitle"><label class="eyebrow" for="event">Market event</label><span class="badge">Hypothetical</span></div>
-    <div class="select">
-      <select id="event" aria-describedby="description"></select>
-      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 7 6 6 6-6"/></svg>
+  <div class="camera" aria-label="Camera">
+    <button title="Zoom in" aria-label="Zoom in" id="closer">+</button>
+    <button title="Zoom out" aria-label="Zoom out" id="farther">−</button>
+    <button title="Recenter camera" aria-label="Recenter camera" id="home"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><path d="M10 0v6m0 8v6M0 10h6m8 0h6"/></svg></button>
+    <button id="motion" title="Toggle orbital motion" aria-label="Toggle orbital motion"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="10" rx="9" ry="4" transform="rotate(-38 10 10)"/><circle cx="10" cy="10" r="1.5"/><circle cx="15" cy="4" r="1.6" fill="currentColor"/></svg></button>
+  </div>
+  <div class="tools">
+    <span class="hint">Drag to orbit <i></i> Scroll to zoom</span>
+    <button id="add"><span>＋</span> Add event</button>
+  </div>
+  <section id="time" aria-label="Event replay">
+    <button id="play" aria-label="Play event replay"></button>
+    <div class="stamp">
+      <div class="eyebrow">Event replay</div>
+      <output id="date" for="day"></output>
     </div>
-    <p class="desc" id="description"></p>
-    <div id="origin"></div>
-    <div id="panel"></div>
-  </aside>
+    <div id="rail">
+      <div id="ribbon" aria-hidden="true"></div>
+      <input type="range" min="0" max="157" value="70" id="day" aria-label="Event replay date">
+      <div id="months" aria-hidden="true"></div>
+    </div>
+    <div class="step"><button id="prev" aria-label="Previous event milestone" title="Previous milestone">‹</button><button id="next" aria-label="Next event milestone" title="Next milestone">›</button></div>
+  </section>
+  <article id="inspector" hidden aria-label="Selection details">
+    <button id="dismiss" class="close" aria-label="Close details">×</button><div id="content"></div>
+  </article>
 </main>
-<dialog id="dialog" aria-labelledby="dialogTitle">
-  <div class="sectionTitle"><h2 id="dialogTitle"></h2><button id="close" aria-label="Close">×</button></div>
-  <div id="notes"></div>
+<dialog id="modal" aria-labelledby="heading">
+  <button id="close" class="close" aria-label="Close window">×</button>
+  <div class="eyebrow" id="kicker"></div>
+  <h2 id="heading"></h2>
+  <div id="body"></div>
 </dialog>
 <script type="module" src="./app.mjs"></script>
 </body>

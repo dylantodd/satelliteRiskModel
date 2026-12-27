@@ -4,7 +4,8 @@ import { readFile } from 'node:fs/promises';
 
 const files = new Set([
   '/web/index.html', '/web/style.css', '/web/map.mjs', '/web/app.mjs',
-  '/markets/footwear.mjs', '/examples/scenarios.mjs', '/src/scenario.mjs', '/src/channelExposure.mjs', '/src/responseWindow.mjs',
+  '/web/renderer.mjs', '/markets/footwear.mjs', '/markets/footwearEvents.mjs',
+  '/src/timeline.mjs', '/src/snapshot.mjs', '/src/channelExposure.mjs',
 ]);
 const types = { html: 'text/html', css: 'text/css', mjs: 'text/javascript' };
 

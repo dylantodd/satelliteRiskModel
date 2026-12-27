@@ -1,331 +1,302 @@
-import { projectResponse } from '../src/scenario.mjs';
-import { baseline, calendar } from '../examples/scenarios.mjs';
-import { firms, events, channels } from '../markets/footwear.mjs';
-import { exposureFor } from '../src/channelExposure.mjs';
-import { renderMap, updateTrajectory, amount, pct, footwearGrowth } from './map.mjs';
+import { snapshot, channels, rates } from '../markets/footwear.mjs';
+import { events as reports } from '../markets/footwearEvents.mjs';
+import { dayNumber, isoDate, eventState, extent } from '../src/timeline.mjs';
+import { createScene, percent, money, routeColor } from './map.mjs';
 
-const $ = id => document.getElementById(id);
-let selected = null;
-let event = events[0];
-let scale = 'amount';
-let day = 0;
-let timer;
-const schedules = new Map();
-const responses = new Map();
-const schedule = () => schedules.get(event.id) ?? calendar;
-const localKey = () => selected.id + '/' + event.channel;
-const response = () => responses.get(localKey()) ?? baseline;
-const units = d => Math.abs(d) + (Math.abs(d) === 1 ? ' day' : ' days');
-const shareRange = x => pct(x.lowShare) + ' to ' + pct(x.highShare);
-const euroRange = x => amount(x.low) + ' to ' + amount(x.high);
-const groupChannel = (f,key) => f.dependencies.find(d => d.channel===key).sales;
-const titles = {
-  confirmationDay: 'Confirmation', startDay: 'Onset',
-  bufferDays: 'Delay to first impact', leadDays: 'Response duration',
-};
-const compact = matchMedia('(max-width:620px)');
-const view = $('map');
+const $=id=>document.getElementById(id);
+const snapshots={2024:snapshot(2024),2025:snapshot(2025)};
+const data={firms:snapshots[2025],channels,events:[...reports],relative:false,day:dayNumber('2025-07-08'),pin:null};
+let year=2025, firmIndex=-1, serial=0, timer=null, span, milestones;
+let picking=null;
+const calendarFormat=new Intl.DateTimeFormat('en-US',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+const formatDate=d=>calendarFormat.format(new Date(d*86400000));
+const labelDate=iso=>formatDate(dayNumber(iso));
+const kindLabel={reported:'Reported',observation:'My observation',assumption:'My assumption'};
+const scene=createScene($('space'),$('objects'),activate);
 
-function draw() {
-  renderMap(view,selected,event,compact.matches);
-  updateTrajectory(view,day,schedule());
-  if (selected) updateDecision();
+// Only controlled markup enters the templates. Encode all free-text notes.
+function escapeText(value) {
+  const node=document.createElement('span');
+  node.textContent=value;
+  return node.innerHTML;
 }
-function controls() {
-  $('event').value = event.id;
-  $('description').textContent = event.description;
-  const source = event.origin.label;
-  const reach = event.reach.industries?.length > 1 ? 'Cross-industry' : 'One niche';
-  $('origin').innerHTML = '<span>Origin <b>'+source+'</b></span><span>Reach <b>'+reach+'</b></span>';
-  $('title').textContent = selected ? selected.name : 'Footwear';
-  $('subtitle').textContent = selected
-    ? 'FY2025 · '+amount(selected.nicheSales)+' · '+footwearGrowth(selected)+' YoY'
-    : 'FY2025 · Select a company to inspect';
-  $('viewMode').hidden = Boolean(selected);
-  $('back').hidden = !selected;
-  const local = selected ? 'Footwear via channel (%)' : 'Footwear via channel (€)';
-  $('legend').innerHTML = `
-    <span><i class="key company"></i>${selected ? 'Footwear mix' : 'Footwear sales'}</span>
-    <span><i class="key active"></i>${local}</span>
-    <span><i class="key event"></i>Shared event</span>`;
+const anchor=(url,name)=>`<a href="${url}" target="_blank" rel="noopener noreferrer">${name} ↗</a>`;
+const row=(label,value)=>`<div class="cardRow"><span>${label}</span><span>${value}</span></div>`;
+const scopeLabel=e=>data.firms.find(f=>f.id===e.scope)?.name ?? 'Market';
+const range=(d,relative)=>relative
+  ? percent(d.lowShare)+' – '+percent(d.highShare)
+  : money(d.low)+' – '+money(d.high);
+
+function update(){
+  const company=firmIndex>=0;
+  $('back').hidden=!company;
+  $('crumb').hidden=company;
+  $('title').textContent=company ? data.firms[firmIndex].name : 'Footwear';
+  $('basis').textContent=company
+    ? 'Channel bounds · '+(data.relative?'% of group sales':'USD')
+    : data.relative ? 'Footwear share of group sales' : 'Footwear sales · USD';
+  $('usd').setAttribute('aria-pressed',String(!data.relative));
+  $('relative').setAttribute('aria-pressed',String(data.relative));
+  $('motion').setAttribute('aria-pressed',String(scene.moving));
+  $('count').textContent=data.events.length;
+  scene.set(data);
 }
 
-function plotRows() {
-  const data = firms.map(f => exposureFor(f,event));
-  const relative = scale === 'share';
-  const limit = relative ? 1 : Math.max(...data.map(x => x?.high ?? 0),1);
-  $('rows').innerHTML = data.map((x,i) => {
-    const label = x ? (relative ? shareRange(x) : euroRange(x)) : 'Unknown';
-    const floor = x ? (relative ? x.lowShare : x.low)/limit : 0;
-    const top = x ? (relative ? x.highShare : x.high)/limit : 0;
-    return `<button class="firm" data-select="${i}"><span class="sectionTitle">
-        ${firms[i].name}<span class="num">${label}<b>›</b></span></span>
-        <span class="bar"><i style="width:${100*floor}%"></i><b style="width:${100*(top-floor)}%"></b></span></button>`;
-  }).join('');
-  $('basis').textContent = relative ? 'Share of all company sales · 0 to 100%' : 'Annual sales · scale from €0 to '+amount(limit);
-  for (const b of document.querySelectorAll('[data-scale]')) {
-    b.setAttribute('aria-pressed',String(b.dataset.scale===scale));
-  }
-  // Only claim a clear leader when its entire feasible interval is higher.
-  const leader = data.findIndex((a,i) => a && data.every((b,j) => i===j ||
-    (b && (relative ? a.lowShare>b.highShare : a.low>b.high))));
-  const channel = channels[event.channel].toLowerCase();
-  $('insight').textContent = leader<0
-    ? 'The ranges overlap. Ask for footwear sales by channel before ranking the firms.'
-    : relative
-      ? firms[leader].name+' has the highest share of group sales tied to '+channel+' footwear, even at its minimum.'
-      : 'Even the lowest possible '+channel+' footwear sales at '+firms[leader].name+' exceed both peers’ upper limits.';
+function dismiss() {
+  $('inspector').hidden=true;
+  data.pin=null;
+  picking=null;
+  scene.set(data);
+}
+function card(kicker,title,html) {
+  $('content').innerHTML=`<div class="eyebrow">${kicker}</div><h2>${escapeText(title)}</h2>${html}`;
+  $('inspector').hidden=false;
+}
+function focusFirm(i){
+  dismiss();
+  firmIndex=i;
+  data.relative=firmIndex>=0;
+  scene.focus(i);
+  scene.home();
+  update();
 }
 
-function numberField(key, value) {
-  return `<label>${titles[key]} <span class="number"><input type="number" id="${key}" min="0" max="90" step="1" value="${value}" required> days</span></label>`;
+function showFirm(i) {
+  const f=data.firms[i];
+  data.pin=null;scene.set(data);
+  picking={kind:'firm',i};
+  card('FY '+year+' · Company',f.name,
+    row('Footwear sales',money(f.nicheSales))+row('Group sales',money(f.companySales))+
+    row('Footwear mix',percent(f.share))+
+    f.dependencies.map((d,j)=>`<button data-moon="${j}">${channels[d.channel]} ↗</button>`).join('')+
+    `<div class="links">${anchor(f.report,'Company disclosure')}</div>`);
+  document.querySelectorAll('[data-moon]').forEach(b=>b.onclick=()=>showMoon(i,Number(b.dataset.moon)));
 }
-function marketPanel() {
-  const s = schedule();
-  $('panel').innerHTML = `
-    <section class="block">
-      <div class="sectionTitle"><h3>${channels[event.channel]} footwear</h3>
-        <div class="switch" role="group" aria-label="Comparison units"><button data-scale="amount" aria-label="Euros">€</button><button data-scale="share" aria-label="Percentage">%</button></div>
-      </div>
-      <p class="muted" id="basis"></p>
-      <div class="rows" id="rows"></div>
-      <div class="rangeKey"><span><span class="bar"><i></i></span>Minimum</span><span><span class="bar"><b></b></span>Range up to maximum</span></div>
-      <p class="note" id="insight" aria-live="polite"></p>
-    </section>
-    <section class="block">
-      <div class="sectionTitle"><h3>Shared assumptions</h3><button class="micro" id="how">How it works</button></div>
-      <div class="dates">${numberField('confirmationDay',s.confirmationDay)}${numberField('startDay',s.startDay)}</div>
-      <label class="setting">Event probability
-        <span class="number"><input type="number" id="probability" min="0" max="100" step="0.01" placeholder="Unknown" value="${s.probability===null?'':+(s.probability*100).toFixed(5)}"> %</span>
-      </label>
-      <p class="muted">Assume the event occurs. Sales through the channel measure dependence. Actual losses could be zero.</p>
-    </section>`;
-  plotRows();
-  document.querySelectorAll('[data-scale]').forEach(b => b.onclick = () => {
-    scale = b.dataset.scale;
-    plotRows();
-  });
-  $('how').onclick = showSources;
-  for (const key of ['confirmationDay','startDay','probability']) {
-    const field = $(key);
-    field.oninput = () => {
-      stop();
-      if (!field.validity.valid) return;
-      const value = key === 'probability'
-        ? (field.value==='' ? null : field.valueAsNumber/100) : field.valueAsNumber;
-      schedules.set(event.id,{ ...schedule(), [key]: value });
-      tick();
-    };
-    field.onblur = () => {
-      if (field.validity.valid) return;
-      const v=schedule()[key];
-      field.value = key==='probability' ? (v===null?'':v*100) : v;
-    };
-  }
+function showMoon(i,j){
+  const f=data.firms[i],d=f.dependencies[j];
+  data.pin=null;scene.set(data);
+  picking={kind:'moon',i,j};
+  card('FY '+year+' · '+f.name+' dependency',channels[d.channel]+' footwear',
+    `<div class="big">${range(d,data.relative)}</div><p>${range(d,!data.relative)}${data.relative?' of annual sales':' of group sales'}</p>
+    <p>Possible sales through this channel. The company reports product and channel totals separately.</p>
+    <button id="math">Show bounds</button> <button id="inspect">Company</button>`);
+  $('math').onclick=()=>windowPanel('FY '+year+' · '+f.name,'How the range works',`
+    ${row('Group',money(f.companySales))}${row('Footwear',money(f.nicheSales))}${row(channels[d.channel],money(d.sales))}
+    <p><b>Minimum · ${money(d.low)}</b><br>Footwear plus channel sales minus group sales, floored at zero.</p>
+    <p><b>Maximum · ${money(d.high)}</b><br>The smaller of footwear and channel sales.</p>
+    <p>The same sale can belong to both categories. Figures use the reported totals before display rounding. The range does not predict losses.</p>
+    <p>${anchor(f.report,'Company disclosure')}</p>`);
+  $('inspect').onclick=()=>firmIndex===i ? showFirm(i) : focusFirm(i);
+}
+function activate(kind,i,j){
+  if(kind==='summary')return summary();
+  if(kind==='firm')return firmIndex===i ? showFirm(i) : focusFirm(i);
+  if(kind==='moon')return showMoon(i,j);
+  if(kind==='event')return showEvent(i);
 }
 
-function slider(key,max) {
-  return `<div class="setting"><label for="${key}">${titles[key]}</label><output id="${key}Value" for="${key}"></output></div>
-    <input type="range" id="${key}" min="0" max="${max}" value="${response()[key]}">`;
-}
-
-function companyPanel() {
-  const f = selected, x = exposureFor(f,event);
-  const portion = f.nicheSales / f.companySales;
-  $('panel').innerHTML = `
-    <section class="block">
-      <div class="sectionTitle"><h3>${channels[event.channel]} footwear</h3><button class="micro" id="how">Show math</button></div>
-      <div class="large">${x ? shareRange(x) : 'Unknown'}</div>
-      <p class="detail">${x ? euroRange(x)+' of '+amount(f.companySales)+' group sales' : 'No sales basis available'}</p>
-      <div class="mix">
-        <div class="setting">Footwear ${pct(portion)}<span>Other ${pct(1-portion)}</span></div>
-        <div class="bar"><i style="width:${portion*100}%"></i></div>
-      </div>
-    </section>
-    <section class="block">
-      <div class="sectionTitle"><h3>Company assumptions</h3><button class="micro" id="undo">Restore</button></div>
-      <p class="muted">Test a response for ${f.name}. Timing is illustrative.</p>
-      ${slider('bufferDays',40)}${slider('leadDays',90)}
-      <div class="result" id="result">
-        <strong id="margin"></strong>
-        <p id="interpret"></p>
-        <p id="deadline"></p>
-      </div>
-    </section>`;
-  $('how').onclick = showSources;
-  $('undo').onclick = () => {
-    stop();
-    responses.delete(localKey());
-    for(const key of Object.keys(baseline)) $(key).value = baseline[key];
-    tick();
+function showEvent(id){
+  const e=data.events.find(x=>x.id===id);
+  if(!e)return dismiss();
+  picking={kind:'event',id};
+  data.pin=id;
+  scene.set(data);
+  const source=e.kind==='reported';
+  card(kindLabel[e.kind]+' · '+scopeLabel(e),e.title,`
+    <div class="secondary">${e.category}</div>
+    ${row(source?'Announced':'Start',labelDate(e.start))}
+    ${row(source?'Closed':'End',labelDate(e.end))}
+    <p id="phase"></p>
+    <p>${escapeText(e.description)}</p>
+    ${source ? '<div class="links">'+e.sources.map(link=>anchor(link.url,link.label)).join('')+'</div>' : ''}
+    <button id="jump">Jump to start</button>
+    ${source ? '' : '<button id="remove">Remove</button>'}`);
+  $('jump').onclick=()=>seek(dayNumber(e.start));
+  if(!source)$('remove').onclick=()=>{
+    dismiss();data.events=data.events.filter(item=>item!==e);
+    layoutTimeline();seek(data.day);update();
   };
-  for (const key of Object.keys(baseline)) {
-    $(key).oninput = () => {
-      stop();
-      responses.set(localKey(),{...response(),[key]:$(key).valueAsNumber});
-      tick();
-    };
+  showPhase(e);
+}
+function showPhase(e){
+  const {phase}=eventState(e,data.day);
+  const days=Math.abs(dayNumber(e.end)-data.day);
+  const length=days+' day'+(days===1?'':'s');
+  const reported=e.kind==='reported';
+  $('phase').textContent=phase==='upcoming'?(reported?'Before announcement':'Before start'):
+    phase==='closed'?(reported?'Deal closed':'Window ended'):
+    length+(reported?' to closing':' to end');
+}
+
+function playIcon(){
+  $('play').setAttribute('aria-label',timer?'Pause event replay':'Play event replay');
+  $('play').innerHTML='<svg viewBox="0 0 20 20"><path d="'+(timer?'M4 3H8V17H4ZM12 3H16V17H12Z':'M5 2L18 10L5 18Z')+'"/></svg>';
+}
+function pause(){clearInterval(timer);timer=null;playIcon()}
+function seek(n,stop=true){
+  if(stop)pause();
+  data.day=Math.max(span.start,Math.min(span.end,n));
+  $('day').value=data.day;
+  $('date').textContent=formatDate(data.day);
+  $('day').setAttribute('aria-valuetext',formatDate(data.day));
+  $('day').style.setProperty('--fill',ratio(data.day)+'%');
+  $('prev').disabled=data.day<=milestones[0];
+  $('next').disabled=data.day>=milestones.at(-1);
+  if(picking?.kind==='event')showPhase(data.events.find(e=>e.id===picking.id));
+  scene.set(data);
+}
+const ratio=d=>100*(d-span.start)/(span.end-span.start);
+function layoutTimeline() {
+  span=extent(data.events);
+  milestones=[...new Set(data.events.flatMap(e=>[dayNumber(e.start),dayNumber(e.end)]))].sort((a,b)=>a-b);
+  $('day').min=span.start;
+  $('day').max=span.end;
+  $('ribbon').innerHTML=data.events.map((e,i)=>{
+    const left=ratio(dayNumber(e.start));
+    return `<i style="left:${left}%;width:${ratio(dayNumber(e.end))-left}%;top:${i%3*4}px;background:rgb(${routeColor(e,i)})"></i>`;
+  }).join('');
+  const narrow=innerWidth<690;
+  const start=new Date(span.start*86400000);
+  const months=[];
+  for(let k=1;k<1200;k++){
+    const n=Date.UTC(start.getUTCFullYear(),start.getUTCMonth()+k,1)/86400000;
+    if(n>span.end)break;
+    if(ratio(n)>3&&ratio(n)<97)months.push(n);
   }
+  const wide=span.end-span.start>310;
+  const max=narrow?(wide?3:5):(wide?7:11);
+  $('months').innerHTML=months.filter((_,i)=>i%Math.max(1,Math.ceil(months.length/max))===0).map(n=>{
+    const s=new Date(n*86400000).toLocaleString('en-US',{month:'short',year:wide?'2-digit':undefined,timeZone:'UTC'});
+    return `<span style="left:${ratio(n)}%">${s}</span>`;
+  }).join('');
 }
-
-function updateDecision() {
-  const values = response();
-  const t = projectResponse(schedule(),values,day);
-  for (const key of Object.keys(baseline)) {
-    $(key+'Value').textContent = units(values[key]);
-    $(key).setAttribute('aria-valuetext',units(values[key]));
-  }
-  const distance = t.impactDay - day;
-  $('daysLeft').textContent = Math.abs(distance)+'d';
-  $('dialLabel').textContent = distance>0?'TO IMPACT':distance===0?'IMPACT':'SINCE IMPACT';
-  $('daysLeft').setAttribute('fill',distance<=0?'#ffaf65':'#f0fbfa');
-  $('result').classList.toggle('late',t.slackDays<0);
-  $('margin').textContent = t.slackDays===0 ? 'On time, no margin' : units(t.slackDays)+(t.canWait ? ' to spare' : ' late');
-  $('interpret').textContent = 'If work begins on day '+t.actionDay+', it finishes on day '+t.finishIfWaitingDay+
-    '. First possible impact is day '+t.impactDay+'.';
-  $('deadline').textContent = t.latestStartDay<0 ? 'Even a day 0 start would be late.' :
-    'Latest start · Day '+t.latestStartDay+(t.latestStartDay<day?' (passed)':'');
-}
-
-function tick() {
-  const s = schedule();
-  $('day').value = day;
-  $('today').textContent = 'D+'+String(day).padStart(2,'0');
-  $('day').setAttribute('aria-valuetext','Day '+day);
-  $('phase').textContent = day>=s.startDay
-    ? (day>=s.confirmationDay ? 'Disruption underway' : 'Underway · unconfirmed')
-    : (day>=s.confirmationDay ? 'Confirmed · pending onset' : 'Awaiting confirmation');
-  $('marks').innerHTML = `<span>Confirmation D${s.confirmationDay}</span><span>Onset D${s.startDay}</span>
-    <i style="left:${100*s.confirmationDay/90}%"></i><i style="left:${100*s.startDay/90}%"></i>`;
-  if (selected) updateDecision();
-  updateTrajectory(view,day,s);
-}
-
-function show() {
-  controls();
-  if (selected) companyPanel();
-  else marketPanel();
-  draw();
-  tick();
-}
-function inspect(i) {
-  stop();
-  const old = selected;
-  const origin = view.querySelector('[data-select="'+i+'"] circle[fill="transparent"]');
-  const frame = view.getBoundingClientRect();
-  const rect = origin?.getBoundingClientRect();
-  selected = i===null?null:firms[i];
-  show();
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const dx = rect ? rect.x + rect.width/2 - frame.x - frame.width/2 : 0;
-    const dy = rect ? rect.y + rect.height/2 - frame.y - frame.height/2 : 0;
-    view.querySelector('svg').animate([
-      {transform: 'translate('+dx+'px,'+dy+'px) scale('+(rect ? .48 : 1.15)+')', opacity:.12},
-      {transform: 'translate(0,0) scale(1)', opacity:1}
-    ], {duration:340,easing:'cubic-bezier(.17,.7,.25,1)'});
-  }
-  const target = selected ? $('back') : view.querySelector('[data-select="'+firms.indexOf(old)+'"]');
-  target?.focus({preventScroll:true});
-  if (window.innerWidth<=960) window.scrollTo(0,0);
-}
-function switchEvent(next) {
-  stop();
-  event=next;
-  show();
-}
-function activate(e) {
-  const hit=e.target.closest('[data-select],[data-channel]');
-  if (!hit) return;
-  if (hit.dataset.channel) {
-    switchEvent(events.find(x => x.channel===hit.dataset.channel));
-    view.querySelector('[data-channel="'+event.channel+'"]').focus({preventScroll:true});
-  } else inspect(Number(hit.dataset.select));
-}
-function playIcon(playing) {
-  $('play').setAttribute('aria-label',playing?'Pause timeline':'Play timeline');
-  $('play').innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="${playing?'M4 3h4v14H4zM12 3h4v14h-4z':'M5 2L18 10L5 18Z'}"/></svg>`;
-}
-function stop() {
-  clearInterval(timer);
-  timer=null;
-  playIcon(false);
-}
-
-function dialog(title,html) {
-  stop();
-  $('dialogTitle').textContent=title;
-  $('notes').innerHTML=html;
-  $('dialog').showModal();
-  $('dialog').scrollTop=0;
-}
-function showSources() {
-  const f = selected ?? firms[1];
-  const x = exposureFor(f,event);
-  const channel = groupChannel(f,event.channel);
-  const exact = n => (n/1000).toLocaleString('en-US',{ maximumFractionDigits:3 });
-  dialog('Sources & method',`
-    <h3>${f.name} · ${channels[event.channel].toLowerCase()} footwear</h3>
-    <p>Both totals come from the same year and company. The tables do not show their intersection. The lowest possible overlap is the part that cannot fit outside the channel. The highest is the smaller of the two totals.</p>
-    <p><strong>Minimum</strong> = max(0, ${exact(f.nicheSales)} + ${exact(channel)} − ${exact(f.companySales)}) = €${exact(x.low)}m<br>
-    <strong>Maximum</strong> = min(${exact(f.nicheSales)}, ${exact(channel)}) = €${exact(x.high)}m</p>
-    <p>Dividing each endpoint by total group sales gives ${shareRange(x)}. These are feasible limits based on published figures. A product-by-channel breakdown would narrow them. They say nothing about how much revenue would actually be lost.</p>
-    <h3>Reported sales · FY2025 · € millions</h3>
-    <table><thead><tr><th>Source</th><th>Group</th><th>Shoes</th><th>Wholesale</th><th>Direct</th></tr></thead><tbody>
-      ${firms.map(company => `<tr><td><a href="${company.report}" target="_blank" rel="noopener noreferrer">${company.name} ↗</a></td>
-      ${[company.companySales,company.nicheSales,groupChannel(company,'wholesale'),groupChannel(company,'direct')].map(n=>'<td>'+exact(n)+'</td>').join('')}</tr>`).join('')}
-    </tbody></table>
-    <p>All three firms report for the year ending December 31, 2025. The comparison covers footwear of all types. Growth uses the reported FY2024 footwear comparatives in nominal euros.</p>
-    ${firms.map(company=>'<p><strong>'+company.name+'</strong> · '+company.note+'</p>').join('')}
-    <h3>Source and reach</h3>
-    <p>Wholesale orders slow within the footwear niche. The payment outage starts outside it and could also reach banking. Only footwear is modeled here. The entire direct channel is a screening category. Which stores, partners or transactions actually use that network is unknown.</p>
-    <h3>Scenario assumptions</h3>
-    <p>The event, its dates and each response are hypothetical. Probability starts unknown. Any percentage entered describes the assumed chance of the event by day 90. The exercise follows the case in which it happens, with no probability weighting.</p>
-    <p>First impact = onset + local delay. If no work has started, the earliest start under a wait-for-confirmation policy is the later of confirmation and the selected day. Margin = first impact − start − response duration. All deadlines use elapsed calendar days from day 0.</p>`);
-}
-
-$('key').onclick = () => dialog('Map key',`
-  <h3>Company · position and composition</h3>
-  <p>Circle area shows annual footwear sales across the three companies. The inner orbit is for firms earning at least 80% from footwear. The rim traces that share. A closer orbit means greater specialization. Bearings are for readability.</p>
-  <h3>Satellite · local dependency</h3>
-  <p>Each company has a wholesale and a direct channel. An amber satellite marks the channel touched by the selected event. Its filled core shows the smallest possible footwear overlap. Its outline shows the largest. A hollow circle can mean a zero minimum.</p>
-  <p>Across the market, satellite areas use euros. Inside a company, areas use shares of group sales. Select a satellite in company view to change the scenario. The central dial counts the days to or since the assumed first impact.</p>
-  <h3>Diamond · shared event</h3>
-  <p>A niche event starts at the center of the market view. An external event comes from the edge. The company view keeps this event on a separate track above the local dependencies. Each position along the dashed path is one point in a 90-day scenario. Rings mark confirmation and onset. Passing near a company carries no meaning. The dependency match determines which sales are relevant.</p>
-  <p>Changing a shared date affects every company in that scenario. Changing a local delay or response duration affects just that company and channel. The cursor assumes work has yet to start. Reset clears all edits.</p>`);
-$('sources').onclick = showSources;
-$('close').onclick = () => $('dialog').close();
-$('back').onclick = () => inspect(null);
-$('reset').onclick = () => {
-  stop();
-  schedules.clear(); responses.clear();
-  selected=null; event=events[0]; day=0; scale='amount';
-  show();
+$('play').onclick=()=>{
+  if(timer)return pause();
+  if(data.day===span.end)seek(span.start);
+  timer=setInterval(()=>{
+    seek(data.day+Math.max(1,Math.ceil((span.end-span.start)/250)),false);
+    if(data.day>=span.end)pause();
+  },100);
+  playIcon();
 };
-$('play').onclick = () => {
-  if (timer) { stop(); return; }
-  if (day===90) { day=0; tick(); }
-  playIcon(true);
-  timer=setInterval(() => {
-    day++;
-    tick();
-    if(day>=90) stop();
-  },185);
-};
-$('day').oninput = () => {
-  stop();
-  day=$('day').valueAsNumber;
-  tick();
-};
-$('event').innerHTML = events.map(e => '<option value="'+e.id+'">'+e.title+'</option>').join('');
-$('event').onchange = () => switchEvent(events.find(e=>e.id===$('event').value));
-$('panel').addEventListener('click',activate);
-view.addEventListener('click',activate);
-view.addEventListener('keydown',e=>{
-  if (e.key==='Enter'||e.key===' ') { e.preventDefault(); activate(e); }
-});
+$('day').oninput=()=>seek(+$('day').value);
+$('prev').onclick=()=>seek(milestones.filter(n=>n<data.day).at(-1)??span.start);
+$('next').onclick=()=>seek(milestones.find(n=>n>data.day)??span.end);
+
+function windowPanel(kicker,title,html){
+  pause();
+  $('kicker').textContent=kicker;
+  $('heading').textContent=title;
+  $('body').innerHTML=html;
+  if(!$('modal').open)$('modal').showModal();
+  $('modal').scrollTop=0;
+}
+function summary(){
+  windowPanel('Annual snapshot · FY '+year,'Footwear positioning',`
+    ${data.firms.map((f,i)=>{
+      const other=snapshots[year===2025?2024:2025][i];
+      return `<button class="dialogRow" data-firm="${i}"><span><b>${f.name}</b>
+        <small>${money(f.companySales)} group sales</small></span><strong>${money(f.nicheSales)} · ${percent(f.share)}<small>FY ${year===2025?2024:2025} · ${money(other.nicheSales)}</small></strong></button>`;
+    }).join('')}
+    <p>Each percentage is footwear’s share of that company’s sales. Select a company to inspect its two sales channels.</p>
+    <p>The annual snapshot stays fixed during event replay. Both years use the FY2025 reports, including their prior-year comparatives. This is a retrospective view.</p>
+    <details id="compare"><summary>Compare channel dependence</summary>
+    <p>Feasible footwear sales by channel, as a share of group sales and in USD.</p>
+    ${data.firms.map(f=>f.dependencies.map(d=>`<div class="dialogRow"><span>${f.name}<small>${channels[d.channel]}</small></span><strong>${range(d,true)}<small>${range(d,false)}</small></strong></div>`).join('')).join('')}
+    </details>
+    <details><summary>Sources &amp; USD conversion</summary>
+    ${data.firms.map(f=>'<p>'+anchor(f.report,f.name)+' · '+f.note+'</p>').join('')}
+    <p>Source amounts use thousands of euros. The annual average rates are $${rates[2024].toFixed(4)} for 2024 and $${rates[2025].toFixed(4)} for 2025 per euro. USD changes include exchange-rate movement.</p>
+    <p>${anchor('https://fred.stlouisfed.org/series/AEXUSEU','Federal Reserve · AEXUSEU')}</p></details>`);
+  document.querySelectorAll('[data-firm]').forEach(b=>b.onclick=()=>{$('modal').close();focusFirm(+b.dataset.firm)});
+}
+function ledger(){
+  windowPanel('Event replay · '+formatDate(data.day),'Market events',`
+    ${data.events.map((e,i)=>`<button class="dialogRow" data-event="${i}">
+      <span class="symbol" style="color:rgb(${routeColor(e,i)})">◇</span>
+      <span><b>${escapeText(e.title)}</b><small>${kindLabel[e.kind]} · ${scopeLabel(e)} · ${labelDate(e.start)}</small></span>
+      <strong>${eventState(e,data.day).phase}</strong></button>`).join('')}
+    <p>Paths show elapsed time. A transaction’s close date says nothing about losses at another company.</p>
+    <div class="actions"><button id="new" class="primary">Add event</button></div>`);
+  document.querySelectorAll('[data-event]').forEach(b=>b.onclick=()=>{
+    const e=data.events[+b.dataset.event];$('modal').close();
+    if(firmIndex>=0)focusFirm(-1);
+    showEvent(e.id);
+  });
+  $('new').onclick=addEvent;
+}
+
+function addEvent(){
+  const date=isoDate(Math.min(dayNumber('2100-12-31'),Math.max(dayNumber('1900-01-01'),data.day)));
+  windowPanel('Local overlay · This tab only','Add an event',`
+    <form id="entry">
+      <label>Event name<input id="name" maxlength="50" placeholder="New entrant in running shoes" required></label>
+      <div class="row"><label>Evidence<select id="kind"><option value="assumption">Assumption</option><option value="observation">My observation</option></select></label>
+        <label>Applies to<select id="scope"><option value="market">Whole market</option>
+        ${data.firms.map((f,i)=>`<option value="${f.id}" ${firmIndex===i?'selected':''}>${f.name}</option>`).join('')}</select></label></div>
+      <div class="row"><label>Start<input type="date" id="start" required min="1900-01-01" max="2100-12-31" value="${date}"></label>
+        <label>End<input type="date" id="end" required min="1900-01-01" max="2100-12-31" value="${isoDate(Math.min(dayNumber('2100-12-31'),dayNumber(date)+30))}"></label></div>
+      <p id="notice" role="alert"></p>
+      <p>Temporary marker only. It changes no financial figures, stays in this tab and disappears when you reload.</p>
+      <div class="actions"><button type="button" id="cancel">Cancel</button><button class="primary" type="submit">Place event</button></div>
+    </form>`);
+  $('name').focus();
+  $('cancel').onclick=()=>$('modal').close();
+  $('entry').onsubmit=ev=>{
+    ev.preventDefault();
+    const title=$('name').value.trim(), start=$('start').value, end=$('end').value;
+    const scope=$('scope').value;
+    if(!title){$('notice').textContent='Enter a name.';return}
+    if(end<start){$('notice').textContent='The end cannot precede the start.';return}
+    const e={id:'local-'+(++serial),name:title,title,kind:$('kind').value,category:'Local entry',start,end,scope,
+      description:'The selected date window and scope are your inputs. Financial impact is unassessed.',sources:[]};
+    data.events.push(e);
+    $('modal').close();
+    if(firmIndex>=0)focusFirm(-1);
+    layoutTimeline();seek(dayNumber(start));update();showEvent(e.id);
+  };
+}
+const guide=[
+  ['◎','Company','Area = footwear sales. Closer = more specialized.'],
+  ['○','Satellite','Sales channel. Size = upper bound. Click for range.'],
+  ['◇','Event','Path = time. Proximity carries no risk score.'],
+  ['◷','Replay','Moves events. FY changes the company snapshot.'],
+];
+$('key').onclick=()=>windowPanel('Market view','Map key',guide.map(([icon,title,desc])=>
+  `<div class="dialogRow"><span class="symbol">${icon}</span><span><b>${title}</b><small>${desc}</small></span></div>`).join('')+
+  '<p>In company view, satellite size uses share of group sales. Orbital drift is illustrative.</p>');
+$('add').onclick=addEvent;
+$('summary').onclick=summary;
+$('events').onclick=ledger;
+$('close').onclick=()=>$('modal').close();
+$('dismiss').onclick=dismiss;
+$('modal').onclick=e=>{if(e.target===$('modal')){
+  const b=$('modal').getBoundingClientRect();
+  if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)$('modal').close();
+}};
+$('back').onclick=()=>focusFirm(-1);
+$('home').onclick=()=>scene.home();
+$('closer').onclick=()=>scene.magnify(1.17);
+$('farther').onclick=()=>scene.magnify(1/1.17);
+$('motion').onclick=()=>{scene.toggle();update()};
+function refresh(){
+  update();
+  if(picking?.kind==='firm')showFirm(picking.i);
+  if(picking?.kind==='moon')showMoon(picking.i,picking.j);
+}
+$('year').onchange=()=>{year=+$('year').value;data.firms=snapshots[year];refresh()};
+$('usd').onclick=()=>{data.relative=false;refresh()};
+$('relative').onclick=()=>{data.relative=true;refresh()};
+window.addEventListener('resize',layoutTimeline);
 document.addEventListener('keydown',e=>{
-  if (e.key==='Escape'&&!$('dialog').open&&selected) inspect(null);
+  if($('modal').open)return;
+  if(e.key==='Escape'){
+    if(picking)dismiss();
+    else if(firmIndex>=0)focusFirm(-1);
+    else scene.home();
+  }
+  if(e.target.matches('select,input'))return;
+  const move={ArrowLeft:[-.1,0],ArrowRight:[.1,0],ArrowUp:[0,.07],ArrowDown:[0,-.07]}[e.key];
+  if(move){e.preventDefault();scene.turn(...move)}
 });
-compact.addEventListener('change',draw);
-stop();
-show();
+layoutTimeline();seek(data.day);update();
